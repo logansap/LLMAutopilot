@@ -125,7 +125,7 @@ class HardwareReport:
     runtimes: dict[str, ProbeResult[RuntimeInfo]]
 
     def to_dict(self) -> dict[str, Any]:
-        result = _jsonable(self)
+        result = to_jsonable(self)
         assert isinstance(result, dict)
         return result
 
@@ -133,13 +133,13 @@ class HardwareReport:
         return json.dumps(self.to_dict(), indent=indent, sort_keys=False)
 
 
-def _jsonable(obj: Any) -> Any:
+def to_jsonable(obj: Any) -> Any:
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: _jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+        return {f.name: to_jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
     if isinstance(obj, enum.Enum):
         return obj.value
     if isinstance(obj, dict):
-        return {str(k): _jsonable(v) for k, v in obj.items()}
+        return {str(k): to_jsonable(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [_jsonable(v) for v in obj]
+        return [to_jsonable(v) for v in obj]
     return obj

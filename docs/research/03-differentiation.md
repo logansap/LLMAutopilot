@@ -38,4 +38,20 @@ No telemetry. No mandatory heavy dependencies.
 * Runtimes may add their own verification, shrinking the gap. Mitigation: stay runtime-neutral.
 * Validation needs running models, which is slow and resource-hungry. Mitigation: tiny
   canary models and opt-in deep checks.
-* A similarly goaled project exists (`arthjean/velollm`, see `04-naming.md`); review it before Phase 2.
+* A similarly goaled project exists (`arthjean/velollm`, see `04-naming.md`).
+
+## Phase 2 review of close competitors (2026-12-20)
+
+| Project | What it does | Overlap with LLMAutopilot |
+|---|---|---|
+| arthjean/velollm (Rust, MIT, 0 stars) | Request-level proxy: caching, tool-call repair, routing | Different layer; does not plan memory or verify device use |
+| gpustack/gguf-parser-go | GGUF metadata and memory/offload estimation | **Overlaps the plan feature.** Estimation alone is not our differentiator |
+| ggufit (PyPI) | GGUF fit estimation | Overlaps the plan feature |
+| llama.cpp `--fit`, `llama-fit-params`, `-ngl auto` | Built-in adjustment of unset settings to fit memory | Reduces the value of an auto-configurator; it *changes* settings silently, and does not verify or explain |
+| acruz6421-bot/autopilot-local-llm | Launcher/tuner (17 stars) | Overlaps goal wording; not a verified-run library |
+
+Conclusion: do not compete on estimation. The defensible scope is (a) a transparent plan that
+lists its assumptions and never changes the user's request, (b) post-launch verification of what
+actually ran (offload layers, GPU memory growth, VRAM over-subscription, silent CPU fallback,
+tokens/s) and (c) rule-based diagnosis. Real testing found a failure mode none of the above
+report: Windows silently spilling GPU buffers into system memory while inference still "works".

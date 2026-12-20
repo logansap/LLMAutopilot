@@ -27,11 +27,11 @@ class RuntimeSpec:
 
 RUNTIMES: tuple[RuntimeSpec, ...] = (
     RuntimeSpec("ollama", executables=("ollama",)),
-    # llama.cpp prints e.g. "version: 4567 (abc1234)" - a build number, not semver.
+    # llama.cpp prints "version: 4567 (abc1234)" (older) or "version: 1.2.0-dev (build 13550, ...)".
     RuntimeSpec(
         "llama.cpp",
         executables=("llama-server", "llama-cli"),
-        version_regex=r"version:\s*(\d+(?:\s*\(\w+\))?)",
+        version_regex=r"version:\s*([^\r\n]+)",
     ),
     RuntimeSpec("llama-cpp-python", packages=("llama-cpp-python",)),
     RuntimeSpec("vllm", packages=("vllm",), executables=("vllm",)),

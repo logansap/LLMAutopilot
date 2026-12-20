@@ -43,6 +43,21 @@ def test_llama_cpp_build_number_from_stderr() -> None:
     assert result.value.version == "4567 (a1b2c3d)"
 
 
+def test_llama_cpp_newer_version_format() -> None:
+    """Regression: real b13550 prints 'version: 1.2.0-dev (build 13550, commit ...)'."""
+    env = make_env(
+        executables=["llama-server"],
+        commands={
+            ("llama-server", "--version"): ok(
+                "version: 1.2.0-dev (build 13550, commit 60623daf3)\nbuilt with Clang 22.1.8\n"
+            )
+        },
+    )
+    info = probe_runtimes(env)["llama.cpp"].value
+    assert info is not None
+    assert info.version == "1.2.0-dev (build 13550, commit 60623daf3)"
+
+
 def test_llama_cpp_falls_back_to_llama_cli() -> None:
     env = make_env(
         executables=["llama-cli"],

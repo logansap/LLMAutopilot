@@ -65,3 +65,18 @@ becomes an optional extra. Windows/WSL/Jetson differences are handled by treatin
 * `launch`/`validate`: one adapter module per runtime, behind a small protocol introduced when the
   second adapter is written.
 * `diagnose`: rule table from `(runtime, signal)` to cause and suggested manual action.
+
+## Phase 2/3 layout (plan, run, doctor)
+
+| Module | Role |
+|---|---|
+| `gguf.py` | Hostile-input-safe GGUF header and tensor-table parser (never reads tensor data) |
+| `estimate.py` | Pure functions: weights, KV cache, fixed overhead, greedy offload placement, max-context search |
+| `plan.py` | `plan_model()` -> typed `ExecutionPlan` (fit, budget, checks, alternatives, assumptions, llama.cpp args); always `verified=False` |
+| `llamacpp.py` | `run_validation()`: loopback `llama-server`, log parser, nvidia-smi memory delta, tokens/s, degraded detection |
+| `diagnose.py` | Rule tables over logs and system state; findings suggest manual actions only |
+| `cli.py` | `discover`, `plan`, `run`, `doctor`, all with `--json` |
+
+Data flow: `discover()` -> `plan_model(hardware)` -> `run_validation(plan)` -> `RunResult` +
+`Finding`s. Each stage is a pure function of its inputs plus an injected `Environment`, so tests
+fake hardware and processes (`tests/fake_llama_server.py` stands in for llama-server).

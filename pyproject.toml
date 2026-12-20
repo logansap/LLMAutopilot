@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "llmautopilot"
-version = "0.1.0.dev0"
-description = "Hardware-aware local LLM execution: detect hardware, configure inference automatically, optimize GPU use and recover from failures across Ollama, llama.cpp, vLLM and MLX."
+version = "0.1.0"
+description = "Hardware-aware local LLM execution with llama.cpp: detect hardware, plan memory and GPU offload, validate real inference and diagnose failures."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -16,7 +16,7 @@ keywords = [
     "vllm", "mlx", "apple-silicon", "cuda",
 ]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
@@ -43,6 +43,10 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/llmautopilot"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs", "examples", "README.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
+exclude = ["*.gguf", "*.bin", "*.safetensors", "*.log", "*.zip", "*.exe", "*.dll"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
