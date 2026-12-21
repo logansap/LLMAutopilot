@@ -25,6 +25,7 @@ from llmautopilot.llamacpp import (
     RunResult,
     RunStatus,
     hint_for_failure,
+    refusal_message,
     run_validation,
 )
 from llmautopilot.models import HardwareReport, ProbeResult, ProbeStatus, to_jsonable
@@ -319,12 +320,8 @@ def _run_run(args: argparse.Namespace) -> int:
         _, fit = estimate_for_layers(plan, ngl)  # the estimate for the layers actually used
     except PlanError as exc:
         return _emit_error(args, "error", str(exc))
-    if fit is EstimatedFit.DOES_NOT_FIT and not args.force:
-        msg = (
-            f"refusing to start: the estimate says the model does NOT fit the memory budget at "
-            f"context {plan.request.n_ctx} with -ngl {ngl}. Nothing was changed. See "
-            "`llmautopilot plan --model ...` for alternatives, or pass --force to try anyway."
-        )
+    msg = refusal_message(plan, ngl)
+    if msg is not None and not args.force:
         if args.json:
             print(json.dumps({"refused": True, "reason": msg, "plan": plan.to_dict()}, indent=2))
         else:
@@ -343,7 +340,7 @@ def _run_run(args: argparse.Namespace) -> int:
         )
     result = run_validation(
         args.model, plan, server_command=[server], n_gpu_layers=args.ngl, prompt=args.prompt,
-        max_tokens=args.max_tokens, startup_timeout=args.startup_timeout,
+        max_tokens=args.max_tokens, startup_timeout=args.startup_timeout, force=args.force,
     )  # fmt: skip
     findings = (
         hint_for_failure(result) if result.status is RunStatus.FAILED else list(result.findings)

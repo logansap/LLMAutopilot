@@ -31,6 +31,7 @@ MAX_INLINE_ARRAY_BYTES = 1024 * 1024  # a string array kept inline may hold at m
 MAX_HEADER_BYTES = 128 * 1024 * 1024  # metadata + tensor directory (real files: under ~20 MiB)
 MAX_RETAINED_BYTES = 16 * 1024 * 1024  # total text kept in the returned metadata
 MAX_ARRAY_ELEMENTS = 20_000_000  # total string-array elements walked (real vocabularies: ~1M)
+MAX_RETAINED_ELEMENTS = 1_000_000  # total numeric array elements kept inline in the metadata
 
 # ggml tensor type id -> (name, elements per block, bytes per block)
 GGML_TYPES: dict[int, tuple[str, int, int]] = {
@@ -152,6 +153,7 @@ class _Reader:
         self.size = file_size
         self.retained = 0  # bytes of text kept in metadata so far
         self.elements = 0  # string-array elements walked so far
+        self.retained_elements = 0  # numeric array elements kept so far
 
     def retain(self, n: int) -> None:
         self.retained += n
@@ -163,8 +165,16 @@ class _Reader:
         if self.elements > MAX_ARRAY_ELEMENTS:
             raise GgufError(f"metadata arrays exceed the {MAX_ARRAY_ELEMENTS} element limit")
 
-    def check_header_size(self) -> None:
-        if self.tell() > MAX_HEADER_BYTES:
+    def retain_elements(self, n: int) -> None:
+        self.retained_elements += n
+        if self.retained_elements > MAX_RETAINED_ELEMENTS:
+            raise GgufError(f"inline arrays exceed the {MAX_RETAINED_ELEMENTS} element limit")
+
+    def _check_budget(self, n: int) -> None:
+        """Every read or skip happens inside the header, so one budget covers all of them."""
+        if n < 0 or n > self.remaining():
+            raise GgufError(f"file truncated: needed {n} bytes at offset {self.tell()}")
+        if self.tell() + n > MAX_HEADER_BYTES:
             raise GgufError(f"header exceeds the {MAX_HEADER_BYTES} byte limit")
 
     def tell(self) -> int:
@@ -174,16 +184,14 @@ class _Reader:
         return self.size - self._f.tell()
 
     def read(self, n: int) -> bytes:
-        if n < 0 or n > self.remaining():
-            raise GgufError(f"file truncated: needed {n} bytes at offset {self.tell()}")
+        self._check_budget(n)
         data = self._f.read(n)
         if len(data) != n:
             raise GgufError(f"file truncated: short read at offset {self.tell()}")
         return data
 
     def skip(self, n: int) -> None:
-        if n < 0 or n > self.remaining():
-            raise GgufError(f"file truncated: cannot skip {n} bytes at offset {self.tell()}")
+        self._check_budget(n)
         self._f.seek(n, os.SEEK_CUR)
 
     def unpack(self, fmt: str, size: int) -> int | float | bool:
@@ -227,6 +235,7 @@ def _read_array(r: _Reader, element_type: int, length: int) -> MetadataValue:
         if length > MAX_INLINE_ARRAY:
             r.skip(length * size)
             return SkippedArray(length, element_type)
+        r.retain_elements(length)
         values: list[int | float | bool | str] = [r.unpack(fmt, size) for _ in range(length)]
         return values
     if element_type == _T_STRING:
@@ -303,7 +312,6 @@ def _parse(r: _Reader, file_name: str, file_size: int) -> GgufFile:
         if key in metadata:
             raise GgufError(f"duplicate metadata key {key!r}")
         metadata[key] = _read_value(r, r.u32())
-        r.check_header_size()
 
     alignment = metadata.get("general.alignment", DEFAULT_ALIGNMENT)
     if (
@@ -331,7 +339,6 @@ def _parse(r: _Reader, file_name: str, file_size: int) -> GgufFile:
         if offset % alignment:
             raise GgufError(f"tensor {name!r} offset {offset} is not a multiple of {alignment}")
         raw.append((name, dims, type_id, offset))
-        r.check_header_size()
 
     header_end = r.tell()
     data_offset = -(-header_end // alignment) * alignment

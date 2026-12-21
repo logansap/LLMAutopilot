@@ -429,6 +429,11 @@ def plan_model(
             f"no --ctx given: planning for a default context of {DEFAULT_CONTEXT} tokens "
             f"(model trained for {model.n_ctx_train or 'unknown'})"
         )
+    if gguf.has_unknown_tensor_types:
+        warnings.append(
+            "some tensors have a type unknown to this version of LLMAutopilot; their sizes are "
+            "approximated from file offsets, so the weight estimate is NOT exact for this model"
+        )
     budget = _select_budget(hardware, gpu_index, margin, gpu_free_mib, ram_available_mib, warnings)
 
     placement = place(

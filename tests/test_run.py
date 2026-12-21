@@ -14,6 +14,7 @@ from llmautopilot.diagnose import Severity
 from llmautopilot.llamacpp import (
     MAX_LOG_LINE_BYTES,
     MAX_RESPONSE_BYTES,
+    RunRefusedError,
     RunResult,
     RunStatus,
     _http,
@@ -462,3 +463,39 @@ def test_failure_output_hides_model_path_and_server_location(
     blob = "\n".join([*r.log_tail, *r.command])
     assert str(model) not in blob and str(model.parent) not in blob
     assert all(not Path(a).is_absolute() for a in r.command)
+
+
+# --- final review: public API enforces the fit refusal -------------------------------------
+
+
+def test_run_validation_refuses_non_fitting_plan_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = write_tiny_llama(tmp_path / "tiny.gguf")
+    tight = plan_model(model, hardware=machine(vram_free_mib=300), n_ctx=256)
+    launched: list[object] = []
+
+    def refuse_launch(argv: object) -> None:
+        launched.append(argv)
+        pytest.fail("must not launch")
+
+    monkeypatch.setattr("llmautopilot.llamacpp._Process", refuse_launch)
+    # tight plan itself fits (CPU only) but forcing all layers onto the 300 MiB GPU does not
+    with pytest.raises(RunRefusedError, match="does NOT fit"):
+        run_validation(
+            model, tight, server_command=FAKE, env=make_env(), n_gpu_layers=5, startup_timeout=5
+        )
+    assert not launched
+
+
+def test_run_validation_force_overrides_the_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = write_tiny_llama(tmp_path / "tiny.gguf")
+    tight = plan_model(model, hardware=machine(vram_free_mib=300), n_ctx=256)
+    monkeypatch.setenv("FAKE_LLAMA_SCENARIO", "ok")
+    r = run_validation(
+        model, tight, server_command=FAKE, env=make_env(), n_gpu_layers=5, force=True,
+        startup_timeout=30,
+    )  # fmt: skip
+    assert r.status is RunStatus.VALIDATED and r.estimated_fit == "does_not_fit"

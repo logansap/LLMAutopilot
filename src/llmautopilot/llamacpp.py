@@ -33,7 +33,7 @@ from typing import Any, Protocol
 
 from llmautopilot.diagnose import Finding, Severity, diagnose_log
 from llmautopilot.env import Environment
-from llmautopilot.plan import ExecutionPlan, PlanError, estimate_for_layers
+from llmautopilot.plan import EstimatedFit, ExecutionPlan, PlanError, estimate_for_layers
 from llmautopilot.probes.nvidia import probe_nvidia
 
 LOG_HEAD_BYTES = 2 * 1024 * 1024  # start of the log: offload and buffer lines live here
@@ -306,6 +306,23 @@ def _valid_tps(value: Any) -> float | None:
     return float(value) if math.isfinite(value) and 0 < value < 1e6 else None
 
 
+class RunRefusedError(PlanError):
+    """The estimate says the requested configuration does not fit; pass ``force=True`` to try."""
+
+
+def refusal_message(plan: ExecutionPlan, n_gpu_layers: int) -> str | None:
+    """Why ``run`` should not start (estimated not to fit), or None if it may proceed."""
+    _, fit = estimate_for_layers(plan, n_gpu_layers)
+    if fit is not EstimatedFit.DOES_NOT_FIT:
+        return None
+    return (
+        "refusing to start: the estimate says the model does NOT fit the memory budget at "
+        f"context {plan.request.n_ctx} with -ngl {n_gpu_layers}. Nothing was changed. See "
+        "`llmautopilot plan --model ...` for alternatives, or pass force=True / --force to try "
+        "anyway."
+    )
+
+
 class _Result(Protocol):
     def __call__(
         self, status: RunStatus, stage: str, reason: str, proc: _Process | None, **kw: Any
@@ -323,8 +340,12 @@ def run_validation(
     startup_timeout: float = 600.0,
     request_timeout: float = 120.0,
     env: Environment | None = None,
+    force: bool = False,
 ) -> RunResult:
-    """Load the model with llama-server and generate a few tokens.
+    """Load the model with llama-server and generate a few tokens, then stop the server.
+
+    Raises :class:`RunRefusedError` before starting anything if the estimate for the layers
+    actually requested says the model does not fit, unless ``force=True``.
 
     ``n_gpu_layers`` defaults to the plan's suggestion; if it differs, the memory estimate and fit
     verdict in the result are recomputed for the layers actually used. The plan's context and KV
@@ -334,6 +355,9 @@ def run_validation(
     ngl = plan.placement.n_gpu_layers if n_gpu_layers is None else n_gpu_layers
     if ngl < 0:
         raise PlanError("n_gpu_layers must be >= 0")
+    refusal = refusal_message(plan, ngl)
+    if refusal is not None and not force:
+        raise RunRefusedError(refusal)
     placement, fit = estimate_for_layers(plan, ngl)
     estimated_gpu = placement.gpu_bytes // (1024**2) if ngl > 0 else None
     port = _free_port()

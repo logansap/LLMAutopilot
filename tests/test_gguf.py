@@ -267,3 +267,44 @@ def test_hostile_random_mutations_never_crash_with_other_errors(tmp_path: Path) 
         p.write_bytes(bytes(data))
         with contextlib.suppress(GgufError):
             read_gguf(p)
+
+
+# --- final review: header budget before every read/skip, retained numeric elements ---------
+
+
+def test_header_budget_applies_to_skips_of_large_numeric_arrays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skipped (not retained) array must still be inside the header budget."""
+    monkeypatch.setattr("llmautopilot.gguf.MAX_HEADER_BYTES", 1000)
+    n = MAX_INLINE_ARRAY + 10  # larger than the inline limit, so it is skipped, not read
+    p = build_gguf(
+        tmp_path / "skip.gguf", [kv_arr("big", T_I32, [0] * n)], [("x", (4,), F16)]
+    )  # 4 bytes x 4106 elements, far above the patched 1000-byte budget
+    with pytest.raises(GgufError, match="header exceeds"):
+        read_gguf(p)
+
+
+def test_header_budget_applies_to_single_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("llmautopilot.gguf.MAX_HEADER_BYTES", 300)
+    p = build_gguf(tmp_path / "read.gguf", [kv_str("k", "v" * 1000)], [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="header exceeds"):
+        read_gguf(p)
+
+
+def test_aggregate_retained_numeric_elements_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("llmautopilot.gguf.MAX_RETAINED_ELEMENTS", 100)
+    kvs = [kv_arr(f"a{i}", T_I32, list(range(60))) for i in range(2)]
+    p = build_gguf(tmp_path / "n.gguf", kvs, [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="inline arrays exceed"):
+        read_gguf(p)
+
+
+def test_numeric_arrays_under_the_limit_still_parse(tmp_path: Path) -> None:
+    kvs = [kv_arr(f"a{i}", T_I32, list(range(60))) for i in range(5)]
+    g = read_gguf(build_gguf(tmp_path / "ok.gguf", kvs, [("x", (4,), F16)]))
+    assert g.metadata["a4"] == list(range(60))

@@ -8,6 +8,7 @@ inference, and diagnoses failures such as a silent fall-back to the CPU.
 * Zero runtime dependencies. No PyTorch, no AI APIs, no telemetry, no network access beyond
   `127.0.0.1`.
 * Read-only by default. It never installs drivers or software and never changes system settings.
+  `run` starts `llama-server` only for the length of one validation request and then stops it.
 * Honest about uncertainty: a plan is labelled an *unverified estimate* until `run` has loaded the
   model and generated tokens.
 
@@ -84,6 +85,13 @@ one NVIDIA GPU (device mapping is not verified in v0.1.0; `-ngl 0` is still allo
 It evidences GPU use two ways: llama.cpp's own offload log lines and the growth of GPU memory
 reported by `nvidia-smi`. It refuses to start when the plan says the model does not fit (use
 `--force` to try anyway).
+
+**`run` is a validation tool, not a server.** In v0.1.0 it loads the model, sends one short
+completion request, reports what happened, and then **stops the server it started**. Nothing keeps
+running afterwards, there is no persistent or shared serving, and the random port and API key are
+discarded. To actually use a model, start `llama-server` yourself with the settings the plan and
+the validated run suggest (for example `-c 8192 -ngl 36`). Starting a long-lived server is not a
+feature of this release.
 
 ### `doctor`
 

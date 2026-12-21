@@ -27,7 +27,9 @@ HOST_RUNTIME_OVERHEAD = 256 * MIB  # process, tokenizer, output buffers, mmap bo
 DEFAULT_UBATCH = 512
 
 ASSUMPTIONS: tuple[str, ...] = (
-    "Weight sizes are exact: they come from the GGUF tensor directory.",
+    "Weight sizes come from the GGUF tensor directory and are exact for tensor types this version "
+    "knows. A tensor of an unknown type is approximated from the gap to the next tensor offset; "
+    "when that happens the plan says so in its warnings.",
     "KV cache = padded context x sum over layers of (kv heads x (key dim + value dim)) x "
     "bytes per element; context is padded up to a multiple of 256.",
     f"GPU fixed overhead = {GPU_CONTEXT_OVERHEAD // MIB} MiB CUDA context + "

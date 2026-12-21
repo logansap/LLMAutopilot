@@ -10,7 +10,7 @@ except PackageNotFoundError:  # running from a source tree that was never instal
 from llmautopilot.discovery import discover
 from llmautopilot.env import Environment
 from llmautopilot.gguf import GgufError, read_gguf
-from llmautopilot.llamacpp import RunResult, RunStatus, run_validation
+from llmautopilot.llamacpp import RunRefusedError, RunResult, RunStatus, run_validation
 from llmautopilot.models import HardwareReport, ProbeResult, ProbeStatus
 from llmautopilot.plan import EstimatedFit, ExecutionPlan, PlanError, plan_model
 
@@ -23,6 +23,7 @@ __all__ = [
     "PlanError",
     "ProbeResult",
     "ProbeStatus",
+    "RunRefusedError",
     "RunResult",
     "RunStatus",
     "__version__",

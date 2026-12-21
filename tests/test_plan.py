@@ -26,6 +26,23 @@ def model(tmp_path: Path) -> Path:
     return write_tiny_llama(tmp_path / "tiny.gguf")
 
 
+def test_unknown_tensor_type_is_disclosed_not_called_exact(tmp_path: Path) -> None:
+    from tests.gguf_builder import build_gguf, tiny_llama_kvs, tiny_llama_tensors
+
+    tensors = tiny_llama_tensors()
+    tensors[1] = (tensors[1][0], tensors[1][1], 99)  # unknown ggml type id
+    path = build_gguf(tmp_path / "u.gguf", tiny_llama_kvs(), tensors)
+    plan = plan_model(path, hardware=machine(), n_ctx=256)
+    assert any("approximated" in w and "NOT exact" in w for w in plan.warnings)
+    assert any("approximated from the gap" in a for a in plan.assumptions)
+    assert not any(
+        "approximated" in w
+        for w in plan_model(
+            write_tiny_llama(tmp_path / "k.gguf"), hardware=machine(), n_ctx=256
+        ).warnings
+    )
+
+
 def test_full_gpu_plan(model: Path) -> None:
     plan = plan_model(model, hardware=machine(vram_free_mib=4000), n_ctx=256)
     assert plan.estimated_fit is EstimatedFit.FULL_GPU
