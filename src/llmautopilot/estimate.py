@@ -33,6 +33,12 @@ ASSUMPTIONS: tuple[str, ...] = (
     f"GPU fixed overhead = {GPU_CONTEXT_OVERHEAD // MIB} MiB CUDA context + "
     f"{GPU_COMPUTE_BASE // MIB} MiB compute buffer (scaled by micro-batch / 512). Calibrated on "
     "two ~8B models, one GPU and one llama.cpp build; other setups may need more.",
+    "UNCERTAINTY: on the single machine used to tune these constants (two ~8B Q4_K_M models, one "
+    "RTX 4060, llama.cpp b13550), estimates landed between -5% and +7% of the measured GPU memory "
+    "growth over 14 runs; 6 of those runs were used for tuning and the other 8 only vary context, "
+    "KV type and layers on the same models and GPU. The range is therefore optimistic, and nothing "
+    "is known for other GPUs, drivers, llama.cpp builds, quantizations or architectures. Treat "
+    "every estimate as +-10% at best and keep the safety margin.",
     f"Host fixed overhead = {HOST_RUNTIME_OVERHEAD // MIB} MiB.",
     "Layers are offloaded output-stage first, then transformer blocks from the last to the first "
     "(llama.cpp's --n-gpu-layers order). The token embedding table stays in host memory.",
@@ -244,10 +250,13 @@ def place(
     host_budget: int,
     n_ubatch: int = DEFAULT_UBATCH,
     max_gpu_layers: int | None = None,
+    exact_gpu_layers: int | None = None,
 ) -> Placement:
     """Offload as many units as fit the GPU budget (output stage first, then last blocks).
 
     ``gpu_budget=None`` means no usable GPU. ``max_gpu_layers`` caps offloading at a user choice.
+    ``exact_gpu_layers`` instead evaluates exactly that many offloaded units whether or not they
+    fit (used to re-estimate a run whose ``-ngl`` differs from the plan); ``fits_gpu`` then says.
     """
     kv = kv_bytes_per_layer(model, n_ctx, kv_type)
     units_total = model.n_layers + 1
@@ -257,7 +266,9 @@ def place(
     ]
     n_off = 0
     fixed = gpu_fixed_bytes(model, n_ubatch)
-    if gpu_budget is not None:
+    if exact_gpu_layers is not None:
+        n_off = min(max(exact_gpu_layers, 0), units_total)
+    elif gpu_budget is not None:
         limit = units_total if max_gpu_layers is None else min(max_gpu_layers, units_total)
         used = fixed
         for cost in unit_cost[:limit]:
@@ -290,7 +301,7 @@ def place(
         gpu_fixed_bytes=gpu_fixed,
         host_fixed_bytes=HOST_RUNTIME_OVERHEAD,
         fits_host=host_bytes <= host_budget,
-        fits_gpu=gpu_budget is None or gpu_bytes <= gpu_budget,
+        fits_gpu=gpu_bytes == 0 or (gpu_budget is not None and gpu_bytes <= gpu_budget),
     )
 
 

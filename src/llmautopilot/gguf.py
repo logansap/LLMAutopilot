@@ -21,9 +21,16 @@ DEFAULT_ALIGNMENT = 32
 
 MAX_KV_COUNT = 100_000
 MAX_TENSOR_COUNT = 200_000
-MAX_STRING_BYTES = 8 * 1024 * 1024
+MAX_STRING_BYTES = 8 * 1024 * 1024  # one string value
+MAX_NAME_BYTES = 1024  # metadata keys and tensor names
 MAX_DIMS = 8
 MAX_INLINE_ARRAY = 4096  # larger arrays (tokenizer vocab, merges) are skipped, not materialized
+MAX_INLINE_ARRAY_BYTES = 1024 * 1024  # a string array kept inline may hold at most this much text
+# Aggregate limits: a hostile file must not be able to make us do unbounded work or hold unbounded
+# memory by combining many individually-legal pieces.
+MAX_HEADER_BYTES = 128 * 1024 * 1024  # metadata + tensor directory (real files: under ~20 MiB)
+MAX_RETAINED_BYTES = 16 * 1024 * 1024  # total text kept in the returned metadata
+MAX_ARRAY_ELEMENTS = 20_000_000  # total string-array elements walked (real vocabularies: ~1M)
 
 # ggml tensor type id -> (name, elements per block, bytes per block)
 GGML_TYPES: dict[int, tuple[str, int, int]] = {
@@ -143,6 +150,22 @@ class _Reader:
     def __init__(self, handle: BinaryIO, file_size: int) -> None:
         self._f = handle
         self.size = file_size
+        self.retained = 0  # bytes of text kept in metadata so far
+        self.elements = 0  # string-array elements walked so far
+
+    def retain(self, n: int) -> None:
+        self.retained += n
+        if self.retained > MAX_RETAINED_BYTES:
+            raise GgufError(f"metadata text exceeds the {MAX_RETAINED_BYTES} byte limit")
+
+    def count_elements(self, n: int) -> None:
+        self.elements += n
+        if self.elements > MAX_ARRAY_ELEMENTS:
+            raise GgufError(f"metadata arrays exceed the {MAX_ARRAY_ELEMENTS} element limit")
+
+    def check_header_size(self) -> None:
+        if self.tell() > MAX_HEADER_BYTES:
+            raise GgufError(f"header exceeds the {MAX_HEADER_BYTES} byte limit")
 
     def tell(self) -> int:
         return self._f.tell()
@@ -173,10 +196,11 @@ class _Reader:
     def u64(self) -> int:
         return int(self.unpack("<Q", 8))
 
-    def string(self) -> str:
+    def string(self, limit: int = MAX_STRING_BYTES) -> str:
         length = self.u64()
-        if length > MAX_STRING_BYTES:
-            raise GgufError(f"string of {length} bytes exceeds the {MAX_STRING_BYTES} byte limit")
+        if length > limit:
+            raise GgufError(f"string of {length} bytes exceeds the {limit} byte limit")
+        self.retain(length)
         return self.read(length).decode("utf-8", errors="replace")
 
 
@@ -208,12 +232,31 @@ def _read_array(r: _Reader, element_type: int, length: int) -> MetadataValue:
     if element_type == _T_STRING:
         if length * 8 > r.remaining():  # every string costs at least its 8-byte length prefix
             raise GgufError(f"string array of {length} elements runs past end of file")
-        if length > MAX_INLINE_ARRAY:
-            for _ in range(length):
-                r.skip(r.u64())
-            return SkippedArray(length, element_type)
-        return [r.string() for _ in range(length)]
+        r.count_elements(length)
+        return _read_string_array(r, length)
     raise GgufError(f"unknown array element type {element_type}")
+
+
+def _read_string_array(r: _Reader, length: int) -> MetadataValue:
+    """Keep a small string array; walk a large one without holding it (bounded text and work)."""
+    keep = length <= MAX_INLINE_ARRAY
+    kept: list[int | float | bool | str] = []
+    kept_bytes = 0
+    for _ in range(length):
+        n = r.u64()
+        if n > MAX_STRING_BYTES:
+            raise GgufError(f"string of {n} bytes exceeds the {MAX_STRING_BYTES} byte limit")
+        if keep and kept_bytes + n <= MAX_INLINE_ARRAY_BYTES:
+            kept.append(r.read(n).decode("utf-8", errors="replace"))
+            kept_bytes += n
+        else:
+            keep = False
+            kept = []
+            r.skip(n)
+    if not keep:
+        return SkippedArray(length, _T_STRING)
+    r.retain(kept_bytes)
+    return kept
 
 
 def _tensor_size(dims: tuple[int, ...], type_id: int) -> int | None:
@@ -256,8 +299,11 @@ def _parse(r: _Reader, file_name: str, file_size: int) -> GgufFile:
 
     metadata: dict[str, MetadataValue] = {}
     for _ in range(kv_count):
-        key = r.string()
+        key = r.string(MAX_NAME_BYTES)
+        if key in metadata:
+            raise GgufError(f"duplicate metadata key {key!r}")
         metadata[key] = _read_value(r, r.u32())
+        r.check_header_size()
 
     alignment = metadata.get("general.alignment", DEFAULT_ALIGNMENT)
     if (
@@ -268,8 +314,12 @@ def _parse(r: _Reader, file_name: str, file_size: int) -> GgufFile:
         raise GgufError(f"invalid general.alignment {alignment!r}")
 
     raw: list[tuple[str, tuple[int, ...], int, int]] = []
+    seen_names: set[str] = set()
     for _ in range(tensor_count):
-        name = r.string()
+        name = r.string(MAX_NAME_BYTES)
+        if name in seen_names:
+            raise GgufError(f"duplicate tensor name {name!r}")
+        seen_names.add(name)
         n_dims = r.u32()
         if not 1 <= n_dims <= MAX_DIMS:
             raise GgufError(f"tensor {name!r} has invalid dimension count {n_dims}")
@@ -278,7 +328,10 @@ def _parse(r: _Reader, file_name: str, file_size: int) -> GgufFile:
             raise GgufError(f"tensor {name!r} has implausible dimensions {dims}")
         type_id = r.u32()
         offset = r.u64()
+        if offset % alignment:
+            raise GgufError(f"tensor {name!r} offset {offset} is not a multiple of {alignment}")
         raw.append((name, dims, type_id, offset))
+        r.check_header_size()
 
     header_end = r.tell()
     data_offset = -(-header_end // alignment) * alignment
@@ -310,6 +363,12 @@ def _resolve_tensors(
         else:
             next_offset = raw[order[rank + 1]][3] if rank + 1 < len(order) else data_len
             sizes[i] = (max(next_offset - offset, 0), False)
+        if rank + 1 < len(order):
+            next_name, _, _, next_offset = raw[order[rank + 1]]
+            if next_offset == offset:
+                raise GgufError(f"tensors {name!r} and {next_name!r} share offset {offset}")
+            if offset + sizes[i][0] > next_offset:
+                raise GgufError(f"tensor {name!r} overlaps tensor {next_name!r}")
     return tuple(
         TensorInfo(name, dims, type_id, offset, sizes[i][0], sizes[i][1])
         for i, (name, dims, type_id, offset) in enumerate(raw)

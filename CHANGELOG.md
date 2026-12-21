@@ -12,4 +12,9 @@ First public release candidate.
 * `run`: real llama.cpp inference validation (loopback server, tokens/s, GPU offload evidence,
   silent CPU fallback and VRAM over-subscription detection).
 * `doctor`: system and log diagnosis with manual suggestions.
+* `run` refuses to start with GPU offload when several NVIDIA GPUs are detected (device mapping is
+  not verified), never validates on GPU memory growth alone, and re-estimates memory when `--ngl`
+  differs from the plan.
+* GGUF parser limits: header size, retained text, total array elements; duplicate keys/tensors,
+  misaligned and overlapping tensors rejected.
 * Verified on Windows 11 + RTX 4060 + llama.cpp b13550 only; see docs/compatibility.md.

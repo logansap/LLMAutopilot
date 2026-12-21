@@ -104,6 +104,30 @@ def test_run_refuses_when_plan_says_no_fit(
     assert "refusing to start" in err and "Nothing was changed" in err
 
 
+def test_run_refuses_when_ngl_override_does_not_fit(
+    model: Path,
+    server: str,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1.6: the refusal check uses the layers actually requested, not the plan's."""
+    low_vram = machine(vram_free_mib=300, ram_mib=4000, llama_cpp=True)
+    monkeypatch.setattr("llmautopilot.plan.discover", lambda *a, **k: low_vram)
+    code = main(
+        ["run", "--model", str(model), "--ctx", "256", "--llama-server", server, "--ngl", "5"]
+    )
+    assert code == 3
+    assert "-ngl 5" in capsys.readouterr().err
+
+
+def test_run_negative_ngl_is_input_error(
+    model: Path, server: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["run", "--model", str(model), "--ctx", "256", "--llama-server", server,
+                 "--ngl", "-3"])  # fmt: skip
+    assert code == 2 and "n_gpu_layers" in capsys.readouterr().err
+
+
 def test_run_without_llama_server(
     model: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

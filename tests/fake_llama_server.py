@@ -33,6 +33,11 @@ def log(line: str) -> None:
 
 
 log(f"build: 1 (fake) with fake compiler; model path {arg('-m')}")
+if scenario == "flood":  # lots of output, including one absurdly long line
+    log("first line must survive in the head of the log")
+    log("y" * 200_000)
+    for _ in range(3_000):
+        log("z" * 300)
 if scenario == "oom":
     log("ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000.00 MiB on device 0:")
     log("cudaMalloc failed: out of memory")
@@ -45,8 +50,8 @@ elif scenario == "cpu":
     log("load_tensors:   CPU_Mapped model buffer size =  4983.00 MiB")
 else:
     if ngl > 0:
-        log("ggml_cuda_init: found 1 CUDA devices:")
-        log(f"load_tensors: offloaded {ngl}/37 layers to GPU")
+        log(f"ggml_cuda_init: found {2 if scenario == 'multigpu' else 1} CUDA devices:")
+        log(f"load_tensors: offloaded {ngl - 1 if scenario == 'partial' else ngl}/37 layers to GPU")
         log("load_tensors:        CUDA0 model buffer size =  4157.00 MiB")
     log("load_tensors:   CPU_Mapped model buffer size =   820.00 MiB")
     log("llama_kv_cache:      CUDA0 KV buffer size =   512.00 MiB")
@@ -79,6 +84,23 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, {"error": "unauthorized"})
         elif scenario == "empty":
             self._send(200, {"content": "", "tokens_predicted": 0})
+        elif scenario == "badtokens":
+            self._send(
+                200,
+                {
+                    "content": "x",
+                    "tokens_predicted": 10**9,
+                    "timings": {"predicted_per_second": 1e30},
+                },
+            )
+        elif scenario == "badtps":
+            self._send(
+                200,
+                {"content": "x", "tokens_predicted": 2, "timings": {"predicted_per_second": -5}},
+            )
+        elif scenario == "garbage":
+            self.wfile.write(b"this is not http\r\n\r\n")
+            self.close_connection = True
         else:
             self._send(
                 200,
@@ -92,5 +114,6 @@ class Handler(BaseHTTPRequestHandler):
 
 server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
-while True:
+MAX_LIFETIME_SECONDS = 120  # safety net: a test shim can orphan this process on Windows
+while time.monotonic() - started < MAX_LIFETIME_SECONDS:
     time.sleep(0.2)

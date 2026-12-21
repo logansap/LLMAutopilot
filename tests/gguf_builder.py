@@ -66,13 +66,16 @@ def build_gguf(
     version: int = 3,
     alignment: int = 32,
     cut_data_by: int = 0,
+    offsets: list[int] | None = None,
 ) -> Path:
     header = b"GGUF" + struct.pack("<IQQ", version, len(tensors), len(kvs))
     for key, type_id, value in kvs:
         header += _s(key) + struct.pack("<I", type_id) + _value(type_id, value)
     offset = 0
     infos = b""
-    for name, dims, type_id in tensors:
+    for n, (name, dims, type_id) in enumerate(tensors):
+        if offsets is not None:
+            offset = offsets[n]
         infos += _s(name) + struct.pack("<I", len(dims))
         infos += b"".join(struct.pack("<Q", d) for d in dims)
         infos += struct.pack("<IQ", type_id, offset)
@@ -80,7 +83,7 @@ def build_gguf(
         offset += -(-size // alignment) * alignment
     header += infos
     pad = (-len(header)) % alignment
-    data = bytes(offset)
+    data = bytes(max(offset, *(offsets or [0])) + 4096 if offsets is not None else offset)
     if cut_data_by:
         data = data[:-cut_data_by]
     path.write_bytes(header + bytes(pad) + data)

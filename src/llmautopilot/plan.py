@@ -153,6 +153,23 @@ def _classify(p: Placement) -> EstimatedFit:
     return EstimatedFit.PARTIAL_GPU
 
 
+def estimate_for_layers(plan: ExecutionPlan, n_gpu_layers: int) -> tuple[Placement, EstimatedFit]:
+    """Re-estimate ``plan`` for an explicit ``-ngl``: same context, KV type and memory budget.
+
+    Use this whenever the layers actually used differ from ``plan.placement.n_gpu_layers``, so the
+    reported memory estimate and fit verdict describe what is really being run.
+    """
+    if n_gpu_layers < 0:
+        raise PlanError("n_gpu_layers must be >= 0")
+    if n_gpu_layers == plan.placement.n_gpu_layers:
+        return plan.placement, plan.estimated_fit
+    placement = place(
+        plan.model, plan.request.n_ctx, plan.request.kv_type, plan.budget.gpu_usable_bytes,
+        plan.budget.ram_usable_bytes, plan.request.n_ubatch, exact_gpu_layers=n_gpu_layers,
+    )  # fmt: skip
+    return placement, _classify(placement)
+
+
 def _select_budget(
     hardware: HardwareReport,
     gpu_index: int | None,

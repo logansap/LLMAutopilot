@@ -24,9 +24,11 @@ uv sync
 uv run llmautopilot --help
 ```
 
-You also need a llama.cpp release that includes `llama-server`, installed by you
+You also need a llama.cpp `llama-server`, installed by you
 (see [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases)). LLMAutopilot finds it on
-`PATH` or via `--llama-server`. It never downloads it for you.
+`PATH` or via `--llama-server`. It never downloads it for you. **Only build b13550 (Windows, CUDA
+13.5) has been run**; other builds may work but are untested, and log wording that LLMAutopilot
+parses can differ.
 
 ## Four commands
 
@@ -64,14 +66,15 @@ lists *alternatives* with their trade-offs; you choose.
 
 ```text
 Result    VALIDATED (stage: done)
-          model loaded and generated 48 tokens; 37 layers offloaded to GPU (log)
+          model loaded and generated 48 tokens; 37 layers offloaded to GPU (log, 5320 MiB of CUDA buffers)
 Speed     48 tokens generated, 46.2 tokens/s, started in 3.6s
 Evidence  GPU layers offloaded (log): 37/37; CUDA devices: 1
           GPU memory (nvidia-smi) rose by 5423 MiB; plan estimated ~5569 MiB
 ```
 
 Starts `llama-server` on `127.0.0.1` with a random port and API key, waits for the model to load,
-generates a few tokens and stops the server. It reports `validated`, `degraded` or `failed`:
+generates a few tokens and stops the server. It reports `validated`, `degraded` or `failed`. `run` refuses to start on machines with more than
+one NVIDIA GPU (device mapping is not verified in v0.1.0; `-ngl 0` is still allowed).
 
 * `validated`: tokens were generated and GPU use matched what was requested.
 * `degraded`: tokens were generated but the GPU was not used as requested (silent CPU fall-back,
@@ -106,12 +109,17 @@ See [examples/](examples/).
 
 ## What was measured
 
-On the verified machine, the plan's GPU estimate was 1.6-3.7 % above the GPU memory growth seen
-in `nvidia-smi` for six runs that used the plan's own settings, but **5 % below** it in one run
-where the request (32k context with all layers forced onto the GPU) differed from the plan.
-Weight and KV-cache sizes matched llama.cpp's own log to the MiB. Full table, speeds and caveats:
-[docs/validation-report.md](docs/validation-report.md). This is a small sample (two ~8B Q4_K_M
-models, one GPU); do not read it as a guarantee.
+Everything below is from one RTX 4060 with two ~8B Q4_K_M models and llama.cpp b13550.
+
+* Weight and KV-cache sizes in the plan equal llama.cpp's own log, to the MiB.
+* The plan's GPU total was within -5 % to +7 % of the memory growth seen in `nvidia-smi`. Of the 14
+  runs, 6 were used to tune the fixed overheads (**calibration, not independent**); the other 8
+  were run afterwards (**held-out**, but the same models, GPU and build) and were all 1.5 % to
+  6.9 % *over* the measurement.
+* Treat estimates as roughly +-10 % at best, and keep the default 10 % margin. Nothing is known
+  for other GPUs, drivers, llama.cpp builds, quantizations or architectures.
+
+Full tables and caveats: [docs/validation-report.md](docs/validation-report.md).
 
 ## Safety and privacy
 
@@ -125,7 +133,7 @@ models, one GPU); do not read it as a guarantee.
 
 ## Limitations (summary)
 
-NVIDIA GPUs and llama.cpp only; one GPU is modelled; Apple Silicon, AMD, Intel and Vulkan are not
+NVIDIA GPUs and llama.cpp only; single-GPU machines only for `run` (plans warn for several GPUs); Apple Silicon, AMD, Intel and Vulkan are not
 planned or validated; split (multi-file) GGUFs and vision projectors are rejected; MoE expert
 offload, sliding-window and hybrid architectures are upper-bound estimates; Windows is the only
 OS exercised against real hardware. Details: [docs/compatibility.md](docs/compatibility.md).

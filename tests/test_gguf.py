@@ -157,3 +157,113 @@ def test_random_corruption_never_hangs_or_raises_other_errors(tmp_path: Path) ->
         target.write_bytes(bytes(data))
         with contextlib.suppress(GgufError):
             read_gguf(target)
+
+
+# --- hardening regression tests (independent review, P1.3) ---------------------------------
+
+
+def _raw(kv_count: int, body: bytes, tensors: int = 0) -> bytes:
+    return b"GGUF" + struct.pack("<IQQ", 3, tensors, kv_count) + body + bytes(64)
+
+
+def test_duplicate_metadata_key_rejected(tmp_path: Path) -> None:
+    p = build_gguf(
+        tmp_path / "d.gguf",
+        [kv_str("general.architecture", "llama"), kv_str("general.architecture", "qwen2")],
+        [("x", (4,), F16)],
+    )
+    with pytest.raises(GgufError, match="duplicate metadata key"):
+        read_gguf(p)
+
+
+def test_duplicate_tensor_name_rejected(tmp_path: Path) -> None:
+    p = build_gguf(tmp_path / "d.gguf", [kv_str("a", "b")], [("x", (32,), F16), ("x", (32,), F16)])
+    with pytest.raises(GgufError, match="duplicate tensor name"):
+        read_gguf(p)
+
+
+def test_misaligned_tensor_offset_rejected(tmp_path: Path) -> None:
+    p = build_gguf(
+        tmp_path / "m.gguf", [kv_str("a", "b")], [("x", (32,), F16), ("y", (32,), F16)],
+        offsets=[0, 33],
+    )  # fmt: skip
+    with pytest.raises(GgufError, match="not a multiple"):
+        read_gguf(p)
+
+
+def test_overlapping_tensors_rejected(tmp_path: Path) -> None:
+    # x is 64 x F16 = 128 bytes; y starts at 64, inside x
+    p = build_gguf(
+        tmp_path / "o.gguf", [kv_str("a", "b")], [("x", (64,), F16), ("y", (32,), F16)],
+        offsets=[0, 64],
+    )  # fmt: skip
+    with pytest.raises(GgufError, match="overlaps"):
+        read_gguf(p)
+
+
+def test_tensors_sharing_an_offset_rejected(tmp_path: Path) -> None:
+    p = build_gguf(
+        tmp_path / "s.gguf", [kv_str("a", "b")], [("x", (32,), F16), ("y", (32,), F16)],
+        offsets=[0, 0],
+    )  # fmt: skip
+    with pytest.raises(GgufError, match="share offset"):
+        read_gguf(p)
+
+
+def test_overlong_key_rejected(tmp_path: Path) -> None:
+    p = build_gguf(tmp_path / "k.gguf", [kv_str("k" * 2000, "v")], [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="byte limit"):
+        read_gguf(p)
+
+
+def test_aggregate_retained_text_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llmautopilot.gguf.MAX_RETAINED_BYTES", 1000)
+    kvs = [kv_str(f"k{i}", "x" * 400) for i in range(5)]
+    p = build_gguf(tmp_path / "r.gguf", kvs, [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="metadata text exceeds"):
+        read_gguf(p)
+
+
+def test_aggregate_array_element_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llmautopilot.gguf.MAX_ARRAY_ELEMENTS", 150)
+    kvs = [kv_arr(f"a{i}", T_STRING, ["s"] * 100) for i in range(2)]
+    p = build_gguf(tmp_path / "e.gguf", kvs, [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="element limit"):
+        read_gguf(p)
+
+
+def test_header_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llmautopilot.gguf.MAX_HEADER_BYTES", 200)
+    kvs = [kv_str(f"k{i}", "v" * 50) for i in range(10)]
+    p = build_gguf(tmp_path / "h.gguf", kvs, [("x", (4,), F16)])
+    with pytest.raises(GgufError, match="header exceeds"):
+        read_gguf(p)
+
+
+def test_string_array_with_oversized_element_rejected(tmp_path: Path) -> None:
+    key = struct.pack("<Q", 1) + b"k"
+    value = struct.pack("<IIQ", 9, T_STRING, 2) + struct.pack("<Q", 2**40) + bytes(64)
+    p = tmp_path / "big.gguf"
+    p.write_bytes(_raw(1, key + value))
+    with pytest.raises(GgufError, match="byte limit"):
+        read_gguf(p)
+
+
+def test_large_string_text_array_is_skipped_not_kept(tmp_path: Path) -> None:
+    """A short array whose text exceeds the inline byte budget is walked, not retained."""
+    items: list[object] = ["y" * 400_000 for _ in range(4)]  # 1.6 MB > MAX_INLINE_ARRAY_BYTES
+    p = build_gguf(tmp_path / "t.gguf", [kv_arr("big", T_STRING, items)], [("x", (4,), F16)])
+    assert read_gguf(p).metadata["big"] == SkippedArray(4, T_STRING)
+
+
+def test_hostile_random_mutations_never_crash_with_other_errors(tmp_path: Path) -> None:
+    good = write_tiny_llama(tmp_path / "g.gguf").read_bytes()
+    rng = random.Random(7)
+    for i in range(300):
+        data = bytearray(good)
+        for _ in range(rng.randint(1, 8)):
+            data[rng.randrange(0, 400)] = rng.randrange(256)
+        p = tmp_path / f"f{i}.gguf"
+        p.write_bytes(bytes(data))
+        with contextlib.suppress(GgufError):
+            read_gguf(p)

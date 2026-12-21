@@ -28,7 +28,14 @@ from llmautopilot.llamacpp import (
     run_validation,
 )
 from llmautopilot.models import HardwareReport, ProbeResult, ProbeStatus, to_jsonable
-from llmautopilot.plan import DEFAULT_MARGIN, EstimatedFit, ExecutionPlan, PlanError, plan_model
+from llmautopilot.plan import (
+    DEFAULT_MARGIN,
+    EstimatedFit,
+    ExecutionPlan,
+    PlanError,
+    estimate_for_layers,
+    plan_model,
+)
 
 GIB = 1024**3
 
@@ -249,7 +256,6 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--model", required=True, help="path to a .gguf file")
     run.add_argument("--ctx", type=int, help="context length in tokens (default: 4096)")
     run.add_argument("--kv-type", choices=sorted(KV_TYPE_BYTES), default="f16")
-    run.add_argument("--gpu", type=int, help="NVIDIA GPU index to plan for")
     run.add_argument("--ngl", type=int, help="GPU layers (default: the plan's estimate)")
     run.add_argument("--llama-server", help="path to llama-server (default: found on PATH)")
     run.add_argument("--prompt", default=DEFAULT_PROMPT)
@@ -302,17 +308,22 @@ def _emit_error(args: argparse.Namespace, kind: str, message: str) -> int:
 def _run_run(args: argparse.Namespace) -> int:
     try:
         plan = plan_model(
-            args.model, n_ctx=args.ctx, kv_type=args.kv_type, gpu_index=args.gpu,
+            args.model, n_ctx=args.ctx, kv_type=args.kv_type,
         )  # fmt: skip
     except (GgufError, PlanError, OSError) as exc:
         return _emit_error(
             args, "invalid_model" if isinstance(exc, GgufError) else "error", str(exc)
         )
-    if plan.estimated_fit is EstimatedFit.DOES_NOT_FIT and not args.force:
+    ngl = plan.placement.n_gpu_layers if args.ngl is None else args.ngl
+    try:
+        _, fit = estimate_for_layers(plan, ngl)  # the estimate for the layers actually used
+    except PlanError as exc:
+        return _emit_error(args, "error", str(exc))
+    if fit is EstimatedFit.DOES_NOT_FIT and not args.force:
         msg = (
-            "refusing to start: the plan estimates the model does NOT fit the memory budget at "
-            f"context {plan.request.n_ctx}. Nothing was changed. See `llmautopilot plan --model "
-            "...` for alternatives, or pass --force to try anyway."
+            f"refusing to start: the estimate says the model does NOT fit the memory budget at "
+            f"context {plan.request.n_ctx} with -ngl {ngl}. Nothing was changed. See "
+            "`llmautopilot plan --model ...` for alternatives, or pass --force to try anyway."
         )
         if args.json:
             print(json.dumps({"refused": True, "reason": msg, "plan": plan.to_dict()}, indent=2))
@@ -327,8 +338,7 @@ def _run_run(args: argparse.Namespace) -> int:
         )  # fmt: skip
     if not args.json:
         print(
-            f"Starting llama-server (plan: {plan.estimated_fit.value}, -ngl "
-            f"{plan.placement.n_gpu_layers if args.ngl is None else args.ngl}) ...",
+            f"Starting llama-server (estimate: {fit.value}, -ngl {ngl}) ...",
             flush=True,
         )
     result = run_validation(
