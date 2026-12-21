@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased, release candidate)
+## 0.1.0 (alpha, unreleased)
 
 First public release candidate.
 

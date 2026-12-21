@@ -25,7 +25,22 @@ Branding and repository: `LLMAutopilot`. PyPI distribution, import package and C
 * A cluster of `llm-cost-autopilot` repos (LLM API cost routing): different problem space.
 * `AlexsJones/llmfit` (~41.7k stars): the main hardware-fit neighbour; see `01-landscape.md`.
 
+## Preliminary checks before the v0.1.0 release (2026-12-21)
+
+Not legal advice; nothing here replaces a professional clearance search.
+
+* **PyPI:** `llmautopilot` and `llm-autopilot` both returned 404 (unregistered) on 2026-12-21.
+* **GitHub:** the only other repositories named like it are `anusky95/LLMAutoPilot` (0 stars,
+  unrelated sustainability framework) and `SLOJosh/LLMautopilot` (0 stars, no description).
+* **Trademarks (web search of public sources only; USPTO/EUIPO databases were not queried
+  directly):** no record for "LLMAutopilot" or "LLM Autopilot" was found. "Autopilot" alone is a
+  common word with several registered or pending marks in classes 9 and 42, for example a
+  registered AI-platform-as-a-service mark, and UiPath sells a product called "Autopilot" (an AI
+  assistant) in software automation. Using "LLMAutopilot" for a free open-source library carries
+  some residual risk of an objection from an "Autopilot" mark owner; the risk was judged low but
+  not zero. Before any commercial use, a clearance search in the USPTO and EUIPO databases is
+  recommended. The project makes no endorsement or affiliation claim with any other product.
+
 ## Not checked
 
-Trademarks, domain names, npm/crates names, and "autopilot" as a word mark in other products.
-Nothing has been published or reserved; do a trademark search before a public launch.
+Domain names, npm/crates names, and non-US trademark registries.

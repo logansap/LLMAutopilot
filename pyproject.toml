@@ -10,13 +10,15 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "logansap" }]
+maintainers = [{ name = "logansap" }]
 keywords = [
-    "llm", "local-llm", "hardware-aware", "inference", "gpu", "gpu-optimization", "vram",
-    "automatic-configuration", "failure-recovery", "hardware-detection", "ollama", "llama.cpp",
-    "vllm", "mlx", "apple-silicon", "cuda",
+    "llm", "local-llm", "llama.cpp", "gguf", "hardware-aware", "inference", "gpu", "vram", "cuda",
+    "nvidia", "memory-estimation", "gpu-offload", "diagnostics", "hardware-detection",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
@@ -29,6 +31,13 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/logansap/LLMAutopilot"
+Repository = "https://github.com/logansap/LLMAutopilot"
+Documentation = "https://github.com/logansap/LLMAutopilot#readme"
+Issues = "https://github.com/logansap/LLMAutopilot/issues"
+Changelog = "https://github.com/logansap/LLMAutopilot/blob/main/CHANGELOG.md"
 
 [project.scripts]
 llmautopilot = "llmautopilot.cli:main"
