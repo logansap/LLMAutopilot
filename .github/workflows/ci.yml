@@ -31,6 +31,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --python ${{ matrix.python }}
-      - run: uv run pytest --cov=llmautopilot --cov-report=term-missing
+      - name: Run tests
+        shell: bash
+        run: |
+          set +e
+          uv run pytest --cov=llmautopilot --cov-report=term-missing --tb=short 2>&1 | tee pytest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # Surface failures as annotations so they are readable without opening the full log.
+            grep -E "^(FAILED|ERROR)|^E  " pytest.log | head -40 | while IFS= read -r line; do
+              echo "::error::${line:0:400}"
+            done
+          fi
+          exit "$status"
       # Real-host smoke test of the installed console script (structure only, no hardware needed).
       - run: uv run llmautopilot discover --json
