@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socketserver
 import sys
 import threading
 from collections.abc import Iterator
@@ -381,6 +382,15 @@ def test_children_are_stopped_on_cancellation(
 # --- localhost HTTP hardening (P1.5) -------------------------------------------------------
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    """Skip HTTPServer.server_bind's getfqdn() reverse-DNS lookup (very slow on macOS runners)."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
+
 class _Quirky(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
@@ -423,7 +433,7 @@ class _Quirky(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def quirky() -> Iterator[int]:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Quirky)
+    server = _LoopbackServer(("127.0.0.1", 0), _Quirky)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield int(server.server_address[1])

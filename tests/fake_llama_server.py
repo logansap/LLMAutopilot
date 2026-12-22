@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import socketserver
 import sys
 import threading
 import time
@@ -112,7 +113,17 @@ class Handler(BaseHTTPRequestHandler):
             )
 
 
-server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+class LoopbackServer(ThreadingHTTPServer):
+    """HTTPServer.server_bind calls socket.getfqdn(), a reverse-DNS lookup that can stall for
+    tens of seconds on some CI hosts (macOS runners); we only ever bind 127.0.0.1."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
+
+
+server = LoopbackServer(("127.0.0.1", port), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 MAX_LIFETIME_SECONDS = 120  # safety net: a test shim can orphan this process on Windows
 while time.monotonic() - started < MAX_LIFETIME_SECONDS:
