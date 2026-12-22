@@ -4,10 +4,10 @@
 |---|---|
 | Windows 11 + NVIDIA GPU + llama.cpp b13550 (CUDA 13.5) | **Verified** on one RTX 4060 (see validation-report.md) |
 | Linux + NVIDIA | Unit-tested with mocks only; not run on real hardware |
-| macOS / Apple Silicon | `discover` detects it (mocked tests). `plan`/`run` do not model Metal: plans report CPU/host numbers only and say so |
+| macOS / Apple Silicon | **Verified on one MacBook Pro (M4 Pro, 48 GiB unified memory) for the CPU path only**: tests (Python 3.11-3.13), packaging, hardware detection, all four commands, and real CPU inference with `-ngl 0`. **Metal/GPU is not supported**: plans model host memory only and say so, and `run` cannot validate Metal offload. See the known limitation below |
 | AMD, Intel, Vulkan, ROCm, SYCL | Not supported; `plan` treats the machine as having no usable GPU |
 | Multi-GPU | `plan` models one GPU (`--gpu`) and warns. `run` **refuses** to start with `-ngl > 0` when several NVIDIA GPUs are detected, because the mapping between nvidia-smi and llama.cpp device indices is not verified; if llama.cpp reports several CUDA devices the run is never *validated* |
-| Python | 3.11, 3.13 tested locally; 3.12 expected; CI matrix (not yet run remotely) covers 3.11-3.13 on Linux, Windows, macOS |
+| Python | 3.11, 3.12 and 3.13 pass the test suite on Windows (3.11/3.13 locally), on macOS (physical Apple Silicon, all three) and in the GitHub Actions matrix (Linux, Windows, macOS; mocks only, no GPU) |
 | llama.cpp | **Only build b13550 (Windows, CUDA 13.5) was run.** Other builds are untested: the parsed log wording and flags can differ. `--fit` and `--verbosity` are used only if `--help` lists them; if the offload line is missing from the log, `run` reports *degraded* (unverifiable), never *validated* |
 | Ollama / vLLM / MLX | `discover` detects them. No planning, running or diagnosis |
 
@@ -33,6 +33,15 @@
   kept by default (`--margin`).
 * A plan is never a promise. Only `run` produces evidence, and only for that machine, model,
   settings and moment.
+
+## Known limitation: conservative memory-fit estimate on macOS
+
+On the macOS machine above (48 GiB unified memory), a Q4_K_M 35B mixture-of-experts model was
+real-world runnable on the CPU path, but `run` needed `--force` because the memory-fit estimate was
+more conservative than what actually worked. The likely contributors are that macOS "available"
+memory excludes reclaimable cache and that only host memory is budgeted, but this has **not** been
+investigated. It errs on the safe side (a refusal you can override, never a false "fits"), and is
+recorded for future investigation rather than fixed in 0.1.0.
 
 ## Validation semantics
 

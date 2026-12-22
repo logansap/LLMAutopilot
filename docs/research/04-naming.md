@@ -25,7 +25,7 @@ Branding and repository: `LLMAutopilot`. PyPI distribution, import package and C
 * A cluster of `llm-cost-autopilot` repos (LLM API cost routing): different problem space.
 * `AlexsJones/llmfit` (~41.7k stars): the main hardware-fit neighbour; see `01-landscape.md`.
 
-## Preliminary checks before the v0.1.0 release (2026-12-21)
+## Preliminary checks before the v0.1.0 release (2026-12-21, PyPI names re-checked 2026-12-22)
 
 Not legal advice; nothing here replaces a professional clearance search.
 

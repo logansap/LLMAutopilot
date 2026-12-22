@@ -17,4 +17,5 @@ First public release candidate.
   differs from the plan.
 * GGUF parser limits: header size, retained text, total array elements; duplicate keys/tensors,
   misaligned and overlapping tensors rejected.
-* Verified on Windows 11 + RTX 4060 + llama.cpp b13550 only; see docs/compatibility.md.
+* macOS Apple Silicon: CPU path verified on one machine; Metal unsupported; fit estimate conservative.
+* GPU validation verified on Windows 11 + RTX 4060 + llama.cpp b13550 only; see docs/compatibility.md.

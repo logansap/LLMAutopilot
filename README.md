@@ -12,8 +12,11 @@ inference, and diagnoses failures such as a silent fall-back to the CPU.
 * Honest about uncertainty: a plan is labelled an *unverified estimate* until `run` has loaded the
   model and generated tokens.
 
-> **Status: 0.1.0 (alpha).** Verified end to end on **one machine** (Windows 11, NVIDIA RTX 4060,
-> llama.cpp b13550 CUDA 13.5). Everything else is covered by mocked tests only. Read
+> **Status: 0.1.0 (alpha).** GPU planning and validation are verified end to end on **one
+> configuration only**: Windows 11, NVIDIA RTX 4060, llama.cpp b13550 CUDA 13.5. On macOS
+> (Apple Silicon, independently tested by the project owner) the tests, packaging, all four
+> commands and **CPU-only** inference passed; Metal/GPU planning and validation are **not
+> supported**. Linux has only passed CI with mocks, with no real-hardware run. Read
 > [Compatibility](docs/compatibility.md) before relying on it elsewhere.
 
 ## Install

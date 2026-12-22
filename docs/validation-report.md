@@ -80,9 +80,28 @@ formula on other settings, **not** validation on other hardware, models or build
 6. VRAM over-subscription was not detected; it is now.
 7. Failure output exposed the model path and server location; both are now redacted.
 
+## Independent macOS validation (CPU path only)
+
+Reported by the project owner on physical hardware, for commit `96e4b2a` (this section records
+their results; it was not run in the assistant's own session):
+
+| Item | Result |
+|---|---|
+| Machine | MacBook Pro, Apple M4 Pro, 48 GiB unified memory |
+| Test suite | Python 3.11, 3.12, 3.13: 203 passed, 1 optional skipped, each |
+| Ruff, format check, strict mypy | passed |
+| Wheel build and clean install | passed |
+| Apple Silicon detection | accurate |
+| CLI | `discover`, `plan`, `run`, `doctor` all exercised successfully |
+| Real inference | Qwen3.5-35B-A3B Q4_K_M with Jan's `llama-server` build b9967, `--ngl 0 --force`, context 256: **19.4 tokens/s**, CPU only |
+
+Limits of this evidence: one machine and one model; `--force` was required because the memory-fit
+estimate was conservative (see compatibility.md); Metal offload, Metal memory modelling and GPU
+validation were not exercised and are unsupported; llama.cpp b9967 was exercised on CPU only.
+
 ## Not validated
 
-Linux, macOS, WSL, Apple Silicon/Metal, AMD/Intel/Vulkan, multiple GPUs (`run` refuses them),
-MoE models, sliding-window or hybrid architectures, other GPUs, other llama.cpp builds (the
+Linux, WSL, Apple Silicon/Metal (only the macOS CPU path above), AMD/Intel/Vulkan, multiple GPUs (`run` refuses them),
+MoE offload modelling (a MoE model ran on CPU on macOS), sliding-window or hybrid architectures, other GPUs, other llama.cpp builds (the
 `--fit` and `--verbosity` handling is feature-detected from `--help`, but only b13550 was run),
 older llama.cpp versions, split GGUFs. Those code paths are covered by unit tests with fakes only.
