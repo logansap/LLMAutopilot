@@ -1,0 +1,35 @@
+name: Publish v0.1.0 to PyPI
+
+# Manual, owner-triggered. Publishes the exact wheel and sdist that were built from tag v0.1.0
+# and attached to the GitHub release, after re-checking their SHA-256. Uses PyPI Trusted
+# Publishing (OIDC): no token or secret is stored anywhere.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    env:
+      BASE: https://github.com/logansap/LLMAutopilot/releases/download/v0.1.0
+      WHEEL: llmautopilot-0.1.0-py3-none-any.whl
+      WHEEL_SHA256: 079f6e80fe3fcf8c564f94072aa1e90b3b28116cbcb3152d6462ff5fdb1b350d
+      SDIST: llmautopilot-0.1.0.tar.gz
+      SDIST_SHA256: 75d0f941bc7c3852802b3f362ee34d10d856c415fc64387d72226d6c20bb044f
+    steps:
+      - name: Download release artifacts and verify checksums
+        run: |
+          mkdir dist
+          curl -fsSL -o "dist/$WHEEL" "$BASE/$WHEEL"
+          curl -fsSL -o "dist/$SDIST" "$BASE/$SDIST"
+          echo "$WHEEL_SHA256  dist/$WHEEL" | sha256sum -c -
+          echo "$SDIST_SHA256  dist/$SDIST" | sha256sum -c -
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
